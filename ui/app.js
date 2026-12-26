@@ -103,6 +103,8 @@ const syncSoon = (wait = 11_000) => {
   clearTimeout(syncTimer);
   syncTimer = setTimeout(() => (document.hidden || !undoSlot.innerHTML || wait === 0 ? syncNow() : syncSoon(2000)), wait);
 };
+/** Chi sta scrivendo o scegliendo non deve perdere niente: vedrà le novità alla prossima pagina. */
+const busy = () => dialog.open || picked || draft || scan || document.activeElement.matches('input, select') || (currentRoute()[0] === 'aggiungi' && currentRoute()[1]);
 async function syncNow() {
   clearTimeout(syncTimer);
   syncTimer = setTimeout(() => syncSoon(0), SYNC_EVERY);
@@ -110,9 +112,7 @@ async function syncNow() {
   const changed = await api.share('run').catch(() => false);
   if (!changed) return offerUndo();
   notify('Aggiornato con le modifiche di un altro dispositivo');
-  // Chi sta scrivendo o scegliendo non deve perdere niente: vedrà i dati nuovi alla prossima pagina.
-  const busy = dialog.open || picked || draft || scan || document.activeElement.matches('input, select') || (currentRoute()[0] === 'aggiungi' && currentRoute()[1]);
-  if (busy) await offerUndo(); else await renderKeeping();
+  if (busy()) await offerUndo(); else await renderKeeping();
 }
 
 const errorText = (error) => error.message.replace(/^Error invoking remote method '\w+': (\w*Error: )?/, '');
@@ -351,9 +351,11 @@ function balanceChart(rows) {
         <span class="tip"><b>${formatEuro(r.balance)}</b><br>${monthName(r.month)}</span>${(rows.length - 1 - i) % every ? '' : html`<small>${shortMonth(r.month)}</small>`}</div>`)}</div></div>`;
 }
 
+const updateNotice = (version) => html`<p class="notice"><b>È uscita la versione ${version} di Alfred.</b> Aggiornando, i tuoi dati restano. <button class="link" data-download>Scarica</button></p>`;
+
 async function home() {
   if (state.home === 'proiezioni') return projections();
-  const [movements, { backup, sync }, recurring] = await Promise.all([api.month(state.month), api.settings(), api.recurring()]);
+  const [movements, { backup, sync, update }, recurring] = await Promise.all([api.month(state.month), api.settings(), api.recurring()]);
   const current = state.month === today().slice(0, 7);
   const soon = new Date();
   soon.setDate(soon.getDate() + 14);
@@ -368,6 +370,7 @@ async function home() {
 
   return html`
     <header class="top"><h1>Home</h1>${homeSwitch()}${monthPicker()}<a class="primary" href="#/aggiungi">${icon('add')} Aggiungi</a></header>
+    ${update ? updateNotice(update) : ''}
     ${sync.problem && sync.problem.kind !== 'rete' ? html`<p class="notice"><b>Sincronizzazione ferma.</b> ${sync.problem.text} <a href="#/impostazioni">Controlla</a></p>` : ''}
     ${sync.notes.length ? html`<p class="notice">${sync.notes.length === 1 ? 'Una modifica fatta' : `${sync.notes.length} modifiche fatte`} su due dispositivi insieme: guarda che cosa è cambiato. <button class="link" data-open="shareNotes">Vedi</button></p>` : ''}
     ${PHONE ? sync.connected ? '' : html`<p class="notice"><b>Non è collegato.</b> I dati restano solo su questo iPhone, senza copie. <a href="#/impostazioni">Collega il computer</a></p>` : backup.dir && !backup.error ? '' : html`<p class="notice">${backup.error ? `Copia di sicurezza non riuscita: ${backup.error}` : 'Le copie di sicurezza non sono attive.'}
@@ -695,7 +698,7 @@ function shareSection({ connected, last, problem, pending, notes }) {
 }
 
 async function settings() {
-  const { theme, dataFile, hasPin, backup, sync } = await api.settings();
+  const { theme, dataFile, hasPin, backup, sync, version, update } = await api.settings();
   const dayName = (day) => localDate(day, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
   return html`
     <header class="top">${backToMore()}<h1>Impostazioni</h1></header>
@@ -719,7 +722,8 @@ async function settings() {
       <div class="row"><button class="${backup.dir ? 'quiet' : 'primary'}" data-act="chooseBackupDir">${backup.dir ? 'Cambia cartella' : 'Scegli cartella'}</button>
         ${backup.dir ? html`<button class="primary" data-act="backupNow" data-done="Copia salvata">Fai una copia ora</button>` : ''}
         ${backup.days.length ? html`<button class="quiet" data-open="restore">Ripristina una copia</button>` : ''}</div></section>
-    <section class="card narrow"><h2>I tuoi dati</h2><p>Restano su questo computer, in questo file:</p><code>${dataFile}</code></section>`}`;
+    <section class="card narrow"><h2>I tuoi dati</h2><p>Restano su questo computer, in questo file:</p><code>${dataFile}</code></section>
+    <section class="card narrow"><h2>Versione</h2><p>Alfred ${version}.</p>${update ? updateNotice(update) : ''}</section>`}`;
 }
 
 /* ---------- Analisi ---------- */
@@ -1628,6 +1632,7 @@ async function handleClick(event) {
   } else if ('export' in target.dataset) exportChosen();
   else if ('lock' in target.dataset) await showLock(target.dataset.lock);
   else if ('dropbox' in target.dataset) await api.openDropbox();
+  else if ('download' in target.dataset) await api.openDownload();
   else if ('seen' in target.dataset) { await api.share('seen'); dialog.close(); await render(); }
   else if ('sync' in target.dataset) {
     target.disabled = true;
@@ -1856,3 +1861,5 @@ else {
   await render({ enter: 'page' });
   syncSoon(0);
 }
+// La risposta arriva dopo la prima pagina. L'iPhone si aggiorna da solo.
+if (!PHONE && await api.newVersion() && !document.querySelector('#menu').hidden && !busy()) await renderKeeping();
