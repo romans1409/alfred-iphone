@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="it" class="phone">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; manifest-src 'self'; connect-src 'self'">
+    <meta name="referrer" content="no-referrer">
+    <meta name="robots" content="noindex">
+    <meta name="format-detection" content="telephone=no, date=no">
+    <meta name="theme-color" content="#f5f7f5" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#111513" media="(prefers-color-scheme: dark)">
+    <title>Alfred</title>
+    <link rel="manifest" href="manifest.webmanifest">
+    <link rel="apple-touch-icon" href="icon.png">
+    <link rel="icon" href="icon.png">
+    <link rel="stylesheet" href="ui/style.css">
+    <link rel="stylesheet" href="phone.css">
+    <script type="module" src="start.js"></script>
+  </head>
+  <body>
+    <nav id="menu" aria-label="Menù principale" hidden></nav>
+    <main id="page"><p class="muted">Apro l'archivio…</p></main>
+    <dialog id="dialog"></dialog>
+    <div id="notices"><div id="toast" role="status"></div><div id="undo" role="status"></div></div>
+  </body>
+</html>
