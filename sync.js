@@ -8,22 +8,27 @@ import { plainCode } from './pin.js';
 const IV_BYTES = 12;
 const ATTEMPTS = 5;
 
+/** Chiave ricavata da un testo segreto. */
+export async function derive(text, salt, iterations) {
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(text), 'PBKDF2', false, ['deriveBits']);
+  return new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations }, base, 256));
+}
+
 /** Chiave ricavata dal codice di collegamento. I 20 caratteri casuali valgono 100 bit: non si indovinano. */
 export async function keyFrom(code) {
   const text = plainCode(code);
   if (text.length !== 20) throw new Error('Il codice di collegamento ha 20 caratteri.');
-  const encode = (value) => new TextEncoder().encode(value);
-  const base = await crypto.subtle.importKey('raw', encode(text), 'PBKDF2', false, ['deriveBits']);
   // "Ambrogio" fa parte della chiave: cambiandolo, i dati già condivisi non si aprirebbero più.
-  return new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: encode('Ambrogio'), iterations: 200_000 }, base, 256));
+  return derive(text, new TextEncoder().encode('Ambrogio'), 200_000);
 }
 const aesKey = (key) => crypto.subtle.importKey('raw', key, 'AES-GCM', false, ['encrypt', 'decrypt']);
 const through = (bytes, transform) => new Response(new Blob([bytes]).stream().pipeThrough(transform)).arrayBuffer();
+export const zip = (data) => through(JSON.stringify(data), new CompressionStream('gzip'));
+export const unzip = async (small) => JSON.parse(new TextDecoder().decode(await through(small, new DecompressionStream('gzip'))));
 
 export async function pack(data, key) {
   const iv = crypto.getRandomValues(new Uint8Array(IV_BYTES));
-  const small = await through(JSON.stringify(data), new CompressionStream('gzip'));
-  const secret = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await aesKey(key), small);
+  const secret = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await aesKey(key), await zip(data));
   return new Uint8Array(await new Blob([iv, secret]).arrayBuffer());
 }
 
@@ -34,7 +39,7 @@ export async function unpack(bytes, key) {
   } catch {
     throw new Error('I dati condivisi non si aprono: la chiave è di un altro archivio, oppure il file è rovinato.');
   }
-  return JSON.parse(new TextDecoder().decode(await through(small, new DecompressionStream('gzip'))));
+  return unzip(small);
 }
 
 /**

@@ -408,6 +408,26 @@ export function openDb(path, { keepCopy = true, now = Date.now } = {}) {
     }
   }
 
+  /** Tutti i dati dell'utente, senza impostazioni né PIN. */
+  const contents = () => ({
+    version: MIGRATIONS.length,
+    tables: Object.fromEntries(UNDO_TABLES.map((table) => [table, db.prepare(`SELECT * FROM ${table}`).all()])),
+  });
+
+  /** Sostituisce tutti i dati con quelli arrivati. Da chiamare dentro una transazione. */
+  function fill({ version, tables }) {
+    // shortcut: un archivio di versione più vecchia entra con i valori predefiniti delle colonne nuove; se un aggiornamento cambierà dati esistenti, andrà convertito qui.
+    if (version > MIGRATIONS.length) throw new Error('Questi dati vengono da una versione più recente di Alfred: aggiorna l\'app anche qui.');
+    // Prima chi dipende dagli altri, poi al contrario: i collegamenti restano sempre controllati.
+    for (const table of [...UNDO_TABLES].reverse()) db.exec(`DELETE FROM ${table}`);
+    for (const table of UNDO_TABLES) {
+      const rows = tables[table] ?? [];
+      const columns = db.prepare(`PRAGMA table_info(${table})`).all().map((column) => column.name).filter((name) => rows[0] && name in rows[0]);
+      const insert = columns.length && db.prepare(`INSERT INTO ${table} (${columns}) VALUES (${columns.map(() => '?')})`);
+      for (const row of rows) insert.run(...columns.map((name) => row[name]));
+    }
+  }
+
   const sync = {
     /** Da qui in poi le modifiche si annotano. */
     start: () => { if (!syncSetting('device')) archive.setSetting('sync.device', crypto.randomUUID()); },
@@ -426,25 +446,13 @@ export function openDb(path, { keepCopy = true, now = Date.now } = {}) {
       lastOperation = null; // Annullare mentre si invia lascerebbe la modifica sugli altri dispositivi e non qui.
       return {
         last,
-        data: {
-          version: MIGRATIONS.length,
-          applied: { ...applied(), [device]: last },
-          tables: Object.fromEntries(UNDO_TABLES.map((table) => [table, db.prepare(`SELECT * FROM ${table}`).all()])),
-        },
+        data: { ...contents(), applied: { ...applied(), [device]: last } },
       };
     },
     /** Prende i dati condivisi e ci rifà sopra le modifiche di qui. O tutto o niente. */
-    load: ({ version, applied: done, tables }, rev) => {
-      // shortcut: un archivio di versione più vecchia entra con i valori predefiniti delle colonne nuove; se un aggiornamento cambierà dati esistenti, andrà convertito qui.
-      if (version > MIGRATIONS.length) throw new Error('L\'altro dispositivo ha una versione più recente di Alfred: aggiorna l\'app anche qui.');
+    load: ({ applied: done, ...data }, rev) => {
       transaction(() => {
-        // Prima chi dipende dagli altri, poi al contrario: i collegamenti restano sempre controllati.
-        for (const table of [...UNDO_TABLES].reverse()) db.exec(`DELETE FROM ${table}`);
-        for (const table of UNDO_TABLES) {
-          const columns = db.prepare(`PRAGMA table_info(${table})`).all().map((column) => column.name).filter((name) => tables[table][0] && name in tables[table][0]);
-          const insert = columns.length && db.prepare(`INSERT INTO ${table} (${columns}) VALUES (${columns.map(() => '?')})`);
-          for (const row of tables[table]) insert.run(...columns.map((name) => row[name]));
-        }
+        fill(data);
         // Già comprese nei dati arrivati: succede se l'invio era riuscito ma la conferma no.
         db.prepare('DELETE FROM sync_pending WHERE id <= ?').run(done[syncSetting('device')] ?? 0);
         for (const operation of db.prepare('SELECT * FROM sync_pending ORDER BY id').all()) {
@@ -468,7 +476,7 @@ export function openDb(path, { keepCopy = true, now = Date.now } = {}) {
         archive.removeSetting('sync.restored');
       });
     },
-    /** Dopo un ripristino, prima di riaprire l'archivio. */
+    /** Dopo un ripristino: qui valgono i dati ripristinati, e andranno a tutti i dispositivi. */
     restored: () => {
       db.exec('DELETE FROM sync_pending');
       if (syncSetting('device')) archive.setSetting('sync.restored', '1');
@@ -870,6 +878,16 @@ export function openDb(path, { keepCopy = true, now = Date.now } = {}) {
     removePrivate: () => db.exec(`PRAGMA secure_delete = ON; DELETE FROM sync_pending; DELETE FROM sync_notes;
       DELETE FROM settings WHERE key IN ('pin', 'recovery') OR key LIKE 'sync.%'; VACUUM`),
     sync,
+    contents,
+    /** Ripristina i dati di una copia. O tutto o niente. */
+    replace: (data) => {
+      transaction(() => {
+        fill(data);
+        sync.clearNotes();
+        sync.restored();
+      });
+      lastOperation = null; // Annullare toglierebbe i dati ripristinati.
+    },
     copyTo: (file) => { db.prepare('VACUUM INTO ?').run(file); },
     changes: () => db.prepare('SELECT total_changes() AS n').get().n,
     check: () => db.prepare('PRAGMA integrity_check').get().integrity_check === 'ok',

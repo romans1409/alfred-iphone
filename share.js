@@ -3,6 +3,9 @@ import { dropbox, login, loginLink, newVerifier } from './cloud.js';
 import { plainCode, randomCode } from './pin.js';
 import { keyFrom, synchronize, unpack } from './sync.js';
 
+/** Quanti movimenti e la data dell'ultimo. */
+export const summary = (dates) => ({ movements: dates.length, last: dates.reduce((a, b) => (a > b ? a : b), '') });
+
 /**
  * `archive` restituisce l'archivio aperto: dopo un ripristino è un altro.
  * `seal` e `open` proteggono accesso e codice con il sistema, dove si può. `beforeReplace` salva una copia dei dati che stanno per essere sostituiti.
@@ -53,9 +56,8 @@ export function createShare({ archive, seal = (text) => text, open = (text) => t
     draft = problem = null;
   });
 
-  const summary = (dates) => ({ movements: dates.length, last: dates.reduce((a, b) => (a > b ? a : b), '') });
-
   return {
+    exclusive,
     state: () => ({
       connected: Boolean(setting('secret')), last: setting('last') ?? null, problem,
       pending: archive().sync.state().pending, notes: archive().sync.notes(),

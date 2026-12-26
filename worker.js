@@ -1,4 +1,5 @@
 // L'archivio vive qui: il browser permette di scrivere su file in modo sincrono solo fuori dalla pagina.
+import { createCopies } from './copy.js';
 import { DATA_API, openDb } from './db.js';
 import { cleanPhotos, readPhoto, removePhoto, writePhoto } from './photos.js';
 import { createLock } from './pin.js';
@@ -8,7 +9,8 @@ const db = openDb('/finanze.db');
 const lock = createLock(() => db);
 lock.lock();
 // Accesso e codice stanno nell'archivio, accanto ai dati che aprono: da qui non escono, tranne il codice quando l'utente chiede di vederlo.
-const share = createShare({ archive: () => db });
+const { exclusive, ...share } = createShare({ archive: () => db });
+const copies = createCopies(() => db);
 
 await cleanPhotos(db.photos()).catch(console.error);
 
@@ -26,9 +28,13 @@ async function storeReceipt({ id, file, jpeg, movements, movementId }) {
 }
 
 const { isLocked, unlock, recover, preparePin, confirmPin, removePin } = lock;
-const whenLocked = { isLocked, unlock, recover, lock: lock.lock };
+const whenLocked = { isLocked, unlock, recover, lock: lock.lock, copySaved: copies.saved }; // Mentre si sceglie dove mettere la copia può scattare il blocco.
 const actions = { ...Object.fromEntries(DATA_API.map((name) => [name, db[name]])), preparePin, confirmPin, removePin,
-  settings: () => ({ ...lock.state(), sync: share.state() }),
+  settings: () => ({ ...lock.state(), sync: share.state(), copy: copies.state() }),
+  makeCopy: copies.make,
+  openCopy: copies.open,
+  unlockCopy: copies.unlock,
+  restoreCopy: () => exclusive(copies.restore), // Mai a metà di uno scambio: i dati ripristinati andrebbero persi.
   storeReceipt,
   photo: (id) => readPhoto(db.movement(id)?.photo ?? ''),
   share: (action, ...args) => {

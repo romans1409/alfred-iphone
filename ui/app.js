@@ -246,12 +246,53 @@ async function runGroup(action, message, data) {
 }
 
 /** Scarica i movimenti scelti: il computer chiede dove salvarli. */
+function download(blob, name) {
+  const url = URL.createObjectURL(blob);
+  Object.assign(document.createElement('a'), { href: url, download: name }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
 function exportChosen() {
   const rows = chosen().sort((a, b) => a.date.localeCompare(b.date)).map((m) => [localDate(m.date, { day: '2-digit', month: '2-digit', year: 'numeric' }),
     capital(m.kind), m.category, m.subcategory, m.note, m.account, m.kind === 'entrata' ? m.cents : -m.cents]);
-  const url = URL.createObjectURL(new Blob([toCsv([['Data', 'Tipo', 'Categoria', 'Sottocategoria', 'Nota', 'Conto', 'Importo'], ...rows])], { type: 'text/csv' }));
-  Object.assign(document.createElement('a'), { href: url, download: `alfred-${state.month}.csv` }).click();
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  download(new Blob([toCsv([['Data', 'Tipo', 'Categoria', 'Sottocategoria', 'Nota', 'Conto', 'Importo'], ...rows])], { type: 'text/csv' }), `alfred-${state.month}.csv`);
+}
+
+/* ---------- Copia dei dati in un file, solo sul telefono ---------- */
+
+const COPY_DAYS = 30;
+const MAX_COPY_BYTES = 50_000_000;
+const longDate = (iso) => localDate(isoDate(new Date(iso)), { day: 'numeric', month: 'long', year: 'numeric' });
+const freshCopy = ({ last }) => last && Date.now() - new Date(last) < COPY_DAYS * 86_400_000;
+const copyNotice = ({ last }) => html`<p class="notice"><b>${last ? 'La copia dei dati è vecchia.' : 'I tuoi dati non hanno copie.'}</b> Sono solo su questo dispositivo${last ? `, e l'ultima copia è del ${longDate(last)}` : ''}.
+  <button class="link" data-open="copy">Salva una copia</button> oppure <a href="#/impostazioni">collega il computer</a>.</p>`;
+
+/** Copia pronta, in attesa che l'utente scelga dove metterla. */
+let copyFile = null;
+/** Chrome ed Edge dicono di poter condividere qualunque file, poi rifiutano questo: lì si scarica. `userAgentData` esiste solo da loro. */
+const canShareCopy = () => !navigator.userAgentData && navigator.canShare?.({ files: [copyFile] });
+/** Serve un tocco apposta: i telefoni aprono il menù Condividi solo subito dopo un tocco, e preparare la copia può richiedere qualche secondo. */
+async function saveCopy() {
+  let shared = canShareCopy();
+  if (shared) {
+    try {
+      await navigator.share({ files: [copyFile] });
+    } catch (error) {
+      if (error.name === 'AbortError') return; // Menù chiuso senza scegliere: la copia resta pronta.
+      shared = false;
+    }
+  }
+  if (!shared) download(copyFile, copyFile.name);
+  await api.copySaved();
+  copyFile = null;
+  if (dialog.open) dialog.close();
+  notify(shared ? 'Copia salvata' : 'Copia salvata nella cartella Download');
+  if (!document.querySelector('#menu').hidden) await render(); // Intanto l'app può essersi bloccata.
+}
+async function openCopy(file) {
+  if (file.size > MAX_COPY_BYTES) throw new Error('Questo file non è una copia di Alfred.');
+  const found = await api.openCopy(new Uint8Array(await file.arrayBuffer()));
+  if (found) await DIALOGS.restoreCopy(found); else DIALOGS.unlockCopy();
 }
 
 function movementList(movements, { actions = false } = {}) {
@@ -357,7 +398,7 @@ const updateNotice = (version) => html`<p class="notice"><b>È uscita la version
 
 async function home() {
   if (state.home === 'proiezioni') return projections();
-  const [movements, { backup, sync, update }, recurring] = await Promise.all([api.month(state.month), api.settings(), api.recurring()]);
+  const [movements, { backup, sync, update, copy }, recurring] = await Promise.all([api.month(state.month), api.settings(), api.recurring()]);
   const current = state.month === today().slice(0, 7);
   const soon = new Date();
   soon.setDate(soon.getDate() + 14);
@@ -375,7 +416,7 @@ async function home() {
     ${update ? updateNotice(update) : ''}
     ${sync.problem && sync.problem.kind !== 'rete' ? html`<p class="notice"><b>Sincronizzazione ferma.</b> ${sync.problem.text} <a href="#/impostazioni">Controlla</a></p>` : ''}
     ${sync.notes.length ? html`<p class="notice">${sync.notes.length === 1 ? 'Una modifica fatta' : `${sync.notes.length} modifiche fatte`} su due dispositivi insieme: guarda che cosa è cambiato. <button class="link" data-open="shareNotes">Vedi</button></p>` : ''}
-    ${PHONE ? sync.connected ? '' : html`<p class="notice"><b>Non è collegato.</b> I dati restano solo su questo dispositivo, senza copie. <a href="#/impostazioni">Collega il computer</a></p>` : backup.dir && !backup.error ? '' : html`<p class="notice">${backup.error ? `Copia di sicurezza non riuscita: ${backup.error}` : 'Le copie di sicurezza non sono attive.'}
+    ${PHONE ? sync.connected || freshCopy(copy) ? '' : copyNotice(copy) : backup.dir && !backup.error ? '' : html`<p class="notice">${backup.error ? `Copia di sicurezza non riuscita: ${backup.error}` : 'Le copie di sicurezza non sono attive.'}
       <a href="#/impostazioni">${backup.error ? 'Controlla' : 'Attivale'}</a></p>`}
     <section class="tiles" aria-label="Riepilogo del mese">
       <div class="tile hero"><h2>Saldo del mese</h2><p>${formatEuro(t.balance)}</p>
@@ -700,7 +741,7 @@ function shareSection({ connected, last, problem, pending, notes }) {
 }
 
 async function settings() {
-  const { theme, dataFile, hasPin, backup, sync, version, update } = await api.settings();
+  const { theme, dataFile, hasPin, backup, sync, version, update, copy } = await api.settings();
   const dayName = (day) => localDate(day, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
   return html`
     <header class="top">${backToMore()}<h1>Impostazioni</h1></header>
@@ -715,7 +756,10 @@ async function settings() {
       <p class="muted">Ferma chi curiosa nell'app, ma non cifra il file dei dati. Quando lo scegli ricevi un codice di recupero, da conservare: se l'hai perso, cambia il PIN e ne avrai uno nuovo.</p>
       <div class="row"><button class="primary" data-open="pin" data-mode="set">${hasPin ? 'Cambia PIN' : 'Imposta PIN'}</button>
         ${hasPin ? html`<button class="quiet" data-open="pin" data-mode="remove">Togli PIN</button>` : ''}</div></section>
-    ${PHONE ? html`<section class="card narrow"><h2>I tuoi dati</h2><p>${sync.connected ? 'Sono su questo dispositivo e, cifrati, nel tuo Dropbox. Se elimini l\'app o cancelli i dati del browser, li ritrovi collegandola di nuovo con il codice.' : 'Restano solo su questo dispositivo. Se elimini l\'app o cancelli i dati del browser, spariscono.'}</p></section>` : html`<section class="card narrow"><h2>Copie di sicurezza</h2>
+    ${PHONE ? html`<section class="card narrow"><h2>I tuoi dati</h2><p>${sync.connected ? 'Sono su questo dispositivo e, cifrati, nel tuo Dropbox. Se elimini l\'app o cancelli i dati del browser, li ritrovi collegandola di nuovo con il codice.' : 'Restano solo su questo dispositivo. Se elimini l\'app o cancelli i dati del browser, spariscono.'}</p>
+      <p>Puoi salvarne una copia in un file, da tenere fuori dal telefono. ${copy.last ? `Ultima copia: ${longDate(copy.last)}.` : 'Nessuna copia, per ora.'}</p>
+      <p class="muted">Nella copia non ci sono le foto degli scontrini, il PIN e il tema.</p>
+      <div class="row"><button class="primary" data-open="copy">Salva una copia</button><label class="quiet file-button">Ripristina una copia<input type="file" data-copy-file></label></div></section>` : html`<section class="card narrow"><h2>Copie di sicurezza</h2>
       ${backup.dir ? html`<p>Una copia al giorno, quando chiudi l'app. Restano le ultime 30, in questa cartella:</p><code>${backup.dir}</code>
         <p>${backup.days.length ? `Ultima copia: ${dayName(backup.days[0])}.` : 'Nessuna copia, per ora.'}</p>`
         : html`<p>Scegli una cartella fuori da questo computer, per esempio un cloud personale o una chiavetta. L'app ci salverà una copia al giorno.</p>`}
@@ -897,6 +941,7 @@ async function saveReceipt(v) {
 /* ---------- Importa da file ---------- */
 
 const plural = (n, one, many) => `${n.toLocaleString('it-IT')} ${n === 1 ? one : many}`;
+const dataSummary = ({ movements, last }) => `${plural(movements, 'movimento', 'movimenti')}${last ? `, l'ultimo del ${localDate(last, { day: 'numeric', month: 'long', year: 'numeric' })}` : ''}`;
 const MONEY_SIGN = [['negative', 'Con il meno sono spese'], ['positive', 'Senza il meno sono spese'], ['category', 'Lo decide la categoria']];
 const COLUMN_ROLES = [['date', 'Data'], ['amount', 'Importo'], ['income', 'Entrate'], ['expense', 'Uscite'], ['direction', 'Entrata o uscita'], ['category', 'Categoria'], ['description', 'Descrizione']];
 
@@ -1289,11 +1334,10 @@ const DIALOGS = {
     <p class="muted">Se il codice è perso e nessun dispositivo è più collegato, elimina il file <b>ambrogio.dati</b> dal tuo Dropbox, nella cartella App, e ricomincia.</p>`, { submit: 'Continua' }),
   /** Dati da entrambe le parti: decide l'utente, senza una scelta già fatta. */
   shareKeep({ shared, here }) {
-    const text = ({ movements, last }) => `${plural(movements, 'movimento', 'movimenti')}${last ? `, l'ultimo del ${localDate(last, { day: 'numeric', month: 'long', year: 'numeric' })}` : ''}`;
     formDialog('shareJoin', 'Quali dati vuoi tenere?', html`
       <p>Ci sono dati sia qui sia su Dropbox. Non si possono unire: quelli che non scegli vengono <b>sostituiti, su tutti i dispositivi collegati</b>.</p>
-      <label class="sheet-item"><input type="radio" name="keep" value="theirs"><span class="what"><b>Quelli condivisi</b><small>${text(shared)}</small></span></label>
-      <label class="sheet-item"><input type="radio" name="keep" value="mine"><span class="what"><b>Quelli di questo ${PHONE ? 'dispositivo' : 'computer'}</b><small>${text(here)}</small></span></label>
+      <label class="sheet-item"><input type="radio" name="keep" value="theirs"><span class="what"><b>Quelli condivisi</b><small>${dataSummary(shared)}</small></span></label>
+      <label class="sheet-item"><input type="radio" name="keep" value="mine"><span class="what"><b>Quelli di questo ${PHONE ? 'dispositivo' : 'computer'}</b><small>${dataSummary(here)}</small></span></label>
       ${PHONE ? '' : html`<p class="muted">Se scegli quelli condivisi, prima salvo una copia dei dati di questo computer accanto al loro file.</p>`}`, { submit: 'Collega' });
   },
   async shareCode() {
@@ -1314,6 +1358,23 @@ const DIALOGS = {
         return html`<li><span class="what"><b>${CHANGES[name] ?? 'Modifica'}${detail ? `: ${detail}` : ''}</b><small>${kept ? 'Salvata, ma cambiata' : 'Non applicata'}. ${reason}</small></span></li>`;
       })}</ul>
       <div class="row"><button class="primary" data-seen>Ho visto</button><button class="quiet" data-close>Chiudi</button></div>`);
+  },
+  copy: () => formDialog('copy', 'Salva una copia', html`
+    <p>Con una password la copia si apre solo scrivendola: se la dimentichi, quella copia è persa. <b>Senza password, chi trova il file può leggere le tue spese.</b></p>
+    <div class="field"><label for="password">Password, almeno 8 caratteri (facoltativa)</label><input id="password" name="password" type="password" autocomplete="new-password"></div>
+    <div class="field"><label for="repeat">Ripeti la password</label><input id="repeat" name="repeat" type="password" autocomplete="new-password"></div>`, { submit: 'Continua' }),
+  copyReady: () => openDialog(html`<h2>La copia è pronta</h2>
+    <p>${canShareCopy() ? 'Scegli dove metterla: per esempio "Salva su File", poi iCloud Drive.' : 'Finisce nella cartella Download. Da lì spostala su Google Drive o su un computer: se resta solo sul telefono, la perdi insieme al telefono.'}</p>
+    <code>${copyFile.name}</code>
+    <div class="row"><button class="primary" data-save-copy autofocus>Salva il file</button><button class="quiet" data-close>Annulla</button></div>`),
+  unlockCopy: () => formDialog('unlockCopy', 'Apri la copia', html`
+    <div class="field"><label for="password">Password scelta quando l'hai salvata</label><input id="password" name="password" type="password" autocomplete="current-password"></div>`, { submit: 'Continua' }),
+  async restoreCopy({ saved, copy, here }) {
+    const { sync } = await api.settings();
+    formDialog('restoreCopy', 'Ripristinare questa copia?', html`
+      <ul class="movements"><li><span class="what"><b>Nella copia del ${longDate(saved)}</b><small>${dataSummary(copy)}</small></span></li>
+        <li><span class="what"><b>Adesso su questo dispositivo</b><small>${dataSummary(here)}</small></span></li></ul>
+      <p>I dati di adesso saranno <b>sostituiti</b> con quelli della copia${sync.connected ? html`, <b>anche sugli altri dispositivi collegati</b>` : ''}. Non si può annullare: se ti servono, prima salva una copia anche di questi.</p>`, { submit: 'Sostituisci i dati', danger: true });
   },
   async restore() {
     const { backup, sync } = await api.settings();
@@ -1416,6 +1477,13 @@ const FORMS = {
   }),
   shareJoin: step(async ({ keep }) => { await api.share('join', keep); await linked(); }),
   shareStop: step(async ({ erase }) => { await api.share('stop', { erase: Boolean(erase) }); await linked('Dispositivo scollegato'); }),
+  copy: step(async ({ password, repeat }) => {
+    if (password !== repeat) throw new Error('Le due password non coincidono.');
+    copyFile = new File([await api.makeCopy(password)], `Alfred ${today()}.alfred`, { type: 'application/octet-stream' });
+    DIALOGS.copyReady();
+  }),
+  unlockCopy: step(async ({ password }) => DIALOGS.restoreCopy(await api.unlockCopy(password))),
+  restoreCopy: submit(() => api.restoreCopy(), 'Dati ripristinati'),
   moveSavings: groupForm('moveSavings', 'Risparmi spostati', (v) => ({ goalId: Number(v.toGoal) || null })),
   removeGoals: groupForm('removeGoals', 'Obiettivi eliminati', (v) => ({ savings: Boolean(v.savings) })),
   copyMovements: groupForm('copyMovements', 'Movimenti copiati', readTarget),
@@ -1634,6 +1702,7 @@ async function handleClick(event) {
     await render({ focus: '[data-pick-all]' });
   } else if ('export' in target.dataset) exportChosen();
   else if ('lock' in target.dataset) await showLock(target.dataset.lock);
+  else if ('saveCopy' in target.dataset) await saveCopy();
   else if ('dropbox' in target.dataset) await api.openDropbox();
   else if ('download' in target.dataset) await api.openDownload();
   else if ('seen' in target.dataset) { await api.share('seen'); dialog.close(); await render(); }
@@ -1756,6 +1825,11 @@ document.addEventListener('change', async ({ target }) => {
     const [file] = target.files;
     target.value = ''; // Così si può riprovare con la stessa foto.
     await file.arrayBuffer().then((data) => startScan(file.name, new Uint8Array(data))).catch(report);
+  }
+  if ('copyFile' in target.dataset && target.files[0]) {
+    const [file] = target.files;
+    target.value = '';
+    await openCopy(file).catch(report);
   }
   if (!target.dataset.import) return;
   const { import: action, sheet, role, key, row } = target.dataset;
