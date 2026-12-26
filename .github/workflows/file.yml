@@ -1,0 +1,85 @@
+# Prepara i file da scaricare per Windows e Mac e li prova con dati finti. Il registro finisce nei rami file-esito-Windows e file-esito-macOS.
+# Un tag come v1.0.0 li mette anche in una versione (release) del repository dove si trova; il ramo prova-file li prova soltanto.
+name: File da scaricare
+on:
+  push:
+    branches: [prova-file]
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  file:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, file: Alfred-Windows.exe }
+          - { os: macos-latest, file: Alfred-Mac.dmg }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+      - name: Prepara e prova
+        run: |
+          mkdir -p esito
+          set -o pipefail
+          {
+            esito=0
+            versione=$(node -p "require('./package.json').version")
+            if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$versione" ]; then echo "FAIL il tag $GITHUB_REF_NAME non corrisponde a package.json ($versione)"; exit 1; fi
+            npm ci || exit 1
+            npm test || esito=1
+            if [ "$RUNNER_OS" = Windows ]; then
+              choco install innosetup -y --no-progress || exit 1
+              export PATH="$PATH:$(cygpath -u "$(ls -d "/c/Program Files"*/"Inno Setup "* | tail -1)")"
+              node scripts/pacchetto.js || exit 1
+              app="$LOCALAPPDATA\\Programs\\Alfred"
+              installa() { MSYS_NO_PATHCONV=1 ./out/Alfred-Windows.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART; local codice=$?; echo "installatore: $codice"; return $codice; }
+              installa || exit 1
+              [ -f "$USERPROFILE/Desktop/Alfred.lnk" ] && echo "PASS icona sul desktop" || { echo "FAIL icona sul desktop"; esito=1; }
+              node scripts/prova-app.mjs "$app\\Alfred.exe" esito || esito=1
+              touch "$app/resources/app/src/vecchio.js"
+              "$app/Alfred.exe" "--user-data-dir=$(cygpath -w "$RUNNER_TEMP")\\aperta" > /dev/null 2>&1 & # Chi scarica l'aggiornamento di solito ha Alfred aperto.
+              sleep 8
+              tasklist | grep -q Alfred.exe && echo "PASS aperta prima di aggiornare" || { echo "FAIL aperta prima di aggiornare"; esito=1; }
+              mkdir -p "$APPDATA/Alfred" && echo dati > "$APPDATA/Alfred/finanze.db"
+              installa || esito=1
+              [ ! -e "$app/resources/app/src/vecchio.js" ] && [ -f "$app/resources/app/src/main.js" ] && echo "PASS aggiornamento" || { echo "FAIL aggiornamento"; esito=1; }
+              tasklist | grep -q Alfred.exe && { echo "FAIL chiusa per aggiornare"; esito=1; } || echo "PASS chiusa per aggiornare"
+              "$app/Alfred.exe" "--user-data-dir=$(cygpath -w "$RUNNER_TEMP")\\aperta" > /dev/null 2>&1 & # Anche i dati di prima si riaprono, e si toglie ad app aperta.
+              sleep 8
+              tasklist | grep -q Alfred.exe && echo "PASS si riapre aggiornata" || { echo "FAIL si riapre aggiornata"; esito=1; }
+              MSYS_NO_PATHCONV=1 "$app/unins000.exe" /VERYSILENT /SUPPRESSMSGBOXES; sleep 10
+              [ ! -e "$app/Alfred.exe" ] && [ "$(cat "$APPDATA/Alfred/finanze.db")" = dati ] && echo "PASS disinstallata, dati al loro posto" || { echo "FAIL disinstallazione"; esito=1; }
+            else
+              node scripts/pacchetto.js || exit 1
+              hdiutil attach out/Alfred-Mac.dmg -nobrowse -mountpoint /tmp/alfred || exit 1
+              ls -l /tmp/alfred
+              ditto /tmp/alfred/Alfred.app /Applications/Alfred.app && hdiutil detach /tmp/alfred
+              codesign --verify --deep --strict --verbose=2 /Applications/Alfred.app || esito=1
+              node scripts/prova-app.mjs /Applications/Alfred.app/Contents/MacOS/Electron esito || esito=1
+            fi
+            ls -l out/${{ matrix.file }}
+            exit $esito
+          } 2>&1 | tee esito/log.txt
+      - name: Pubblica l'esito
+        if: always() && github.event.repository.private # Nel repository pubblico non servono altri rami: il registro è già visibile.
+        run: |
+          cd esito
+          git init -q -b esito
+          git add -A
+          git -c user.name=prova -c user.email=prova@example.invalid commit -qm "Esito per $GITHUB_SHA"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY.git" "esito:refs/heads/file-esito-$RUNNER_OS"
+      - name: Mette il file nella versione
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "Alfred ${GITHUB_REF_NAME#v}" --notes "File per Windows e Mac." || true # L'altro computer può averla già creata.
+          gh release upload "$GITHUB_REF_NAME" "out/${{ matrix.file }}" --clobber
