@@ -7,8 +7,10 @@ import { readReceipt, splitReceipt } from './receipt.js';
 import { findDuplicates, findReceiptTwin, groupRows, readFile, ruleKey, rulesFromHistory, storedCents } from './recognize.js';
 
 const { api } = window;
-/** Su iPhone la pagina è la stessa, con iphone/index.html, iphone/start.js e iphone/phone.css. */
+/** Su iPhone e Android la pagina è la stessa, con iphone/index.html, iphone/start.js e iphone/phone.css. */
 const PHONE = document.documentElement.classList.contains('phone');
+/** Il selettore di foto di Android può non offrire la fotocamera, e togliere l'app non cancella i dati. */
+const ANDROID = PHONE && navigator.userAgent.includes('Android');
 /** In basso ci stanno cinque pagine: le altre si aprono da Altro. */
 const PHONE_TABS = ['home', 'aggiungi', 'storico', 'conti', 'altro'];
 const PC_ONLY = ['importa'];
@@ -373,7 +375,7 @@ async function home() {
     ${update ? updateNotice(update) : ''}
     ${sync.problem && sync.problem.kind !== 'rete' ? html`<p class="notice"><b>Sincronizzazione ferma.</b> ${sync.problem.text} <a href="#/impostazioni">Controlla</a></p>` : ''}
     ${sync.notes.length ? html`<p class="notice">${sync.notes.length === 1 ? 'Una modifica fatta' : `${sync.notes.length} modifiche fatte`} su due dispositivi insieme: guarda che cosa è cambiato. <button class="link" data-open="shareNotes">Vedi</button></p>` : ''}
-    ${PHONE ? sync.connected ? '' : html`<p class="notice"><b>Non è collegato.</b> I dati restano solo su questo iPhone, senza copie. <a href="#/impostazioni">Collega il computer</a></p>` : backup.dir && !backup.error ? '' : html`<p class="notice">${backup.error ? `Copia di sicurezza non riuscita: ${backup.error}` : 'Le copie di sicurezza non sono attive.'}
+    ${PHONE ? sync.connected ? '' : html`<p class="notice"><b>Non è collegato.</b> I dati restano solo su questo dispositivo, senza copie. <a href="#/impostazioni">Collega il computer</a></p>` : backup.dir && !backup.error ? '' : html`<p class="notice">${backup.error ? `Copia di sicurezza non riuscita: ${backup.error}` : 'Le copie di sicurezza non sono attive.'}
       <a href="#/impostazioni">${backup.error ? 'Controlla' : 'Attivale'}</a></p>`}
     <section class="tiles" aria-label="Riepilogo del mese">
       <div class="tile hero"><h2>Saldo del mese</h2><p>${formatEuro(t.balance)}</p>
@@ -682,8 +684,8 @@ function categoriesPage() {
 function shareSection({ connected, last, problem, pending, notes }) {
   if (!connected) {
     return html`<section class="card narrow"><h2>Dispositivi collegati</h2>
-      <p>Usa gli stessi dati su computer e iPhone. Passano dal tuo Dropbox in un file cifrato, che si apre solo con un codice che resta a te.</p>
-      <div class="row"><button class="primary" data-open="share">Collega questo ${PHONE ? 'iPhone' : 'computer'}</button></div></section>`;
+      <p>Usa gli stessi dati su computer e telefono. Passano dal tuo Dropbox in un file cifrato, che si apre solo con un codice che resta a te.</p>
+      <div class="row"><button class="primary" data-open="share">Collega questo ${PHONE ? 'dispositivo' : 'computer'}</button></div></section>`;
   }
   const time = new Date(last);
   const when = `${isoDate(time) === today() ? 'oggi' : localDate(isoDate(time), { day: 'numeric', month: 'long' })} alle ${time.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}`;
@@ -713,7 +715,7 @@ async function settings() {
       <p class="muted">Ferma chi curiosa nell'app, ma non cifra il file dei dati. Quando lo scegli ricevi un codice di recupero, da conservare: se l'hai perso, cambia il PIN e ne avrai uno nuovo.</p>
       <div class="row"><button class="primary" data-open="pin" data-mode="set">${hasPin ? 'Cambia PIN' : 'Imposta PIN'}</button>
         ${hasPin ? html`<button class="quiet" data-open="pin" data-mode="remove">Togli PIN</button>` : ''}</div></section>
-    ${PHONE ? html`<section class="card narrow"><h2>I tuoi dati</h2><p>${sync.connected ? 'Sono su questo iPhone e, cifrati, nel tuo Dropbox. Se elimini l\'app dalla schermata Home, li ritrovi collegandola di nuovo con il codice.' : 'Restano solo su questo iPhone. Se elimini l\'app dalla schermata Home, spariscono.'}</p></section>` : html`<section class="card narrow"><h2>Copie di sicurezza</h2>
+    ${PHONE ? html`<section class="card narrow"><h2>I tuoi dati</h2><p>${sync.connected ? 'Sono su questo dispositivo e, cifrati, nel tuo Dropbox. Se elimini l\'app o cancelli i dati del browser, li ritrovi collegandola di nuovo con il codice.' : 'Restano solo su questo dispositivo. Se elimini l\'app o cancelli i dati del browser, spariscono.'}</p></section>` : html`<section class="card narrow"><h2>Copie di sicurezza</h2>
       ${backup.dir ? html`<p>Una copia al giorno, quando chiudi l'app. Restano le ultime 30, in questa cartella:</p><code>${backup.dir}</code>
         <p>${backup.days.length ? `Ultima copia: ${dayName(backup.days[0])}.` : 'Nessuna copia, per ora.'}</p>`
         : html`<p>Scegli una cartella fuori da questo computer, per esempio un cloud personale o una chiavetta. L'app ci salverà una copia al giorno.</p>`}
@@ -791,8 +793,9 @@ async function receiptsPage() {
   if (scan) return html`${header}${await receiptForm()}`;
   if (PHONE) return html`${header}
     <section class="card"><h2>Aggiungi uno scontrino</h2><p>Scatta una foto diritta, da vicino e con buona luce. Leggo totale, data e negozio; tu controlli.</p>
-      <label class="primary file-button">${icon('camera')} Scatta o scegli una foto<input type="file" accept="image/*" data-scan-file></label>
-      <p class="muted">La lettura avviene sull'iPhone: la foto non viene inviata a nessuno. Se la conservi resta solo su questo iPhone, senza copie: sul computer arriva la spesa, non la foto.</p></section>`;
+      ${ANDROID ? html`<label class="primary file-button">${icon('camera')} Scatta una foto<input type="file" accept="image/*" capture="environment" data-scan-file></label>` : ''}
+      <label class="${ANDROID ? 'quiet' : 'primary'} file-button">${ANDROID ? 'Scegli una foto' : html`${icon('camera')} Scatta o scegli una foto`}<input type="file" accept="image/*" data-scan-file></label>
+      <p class="muted">La lettura avviene su questo dispositivo: la foto non viene inviata a nessuno. Se la conservi resta solo qui, senza copie: sul computer arriva la spesa, non la foto.</p></section>`;
   const { dir, files, total, error } = await api.receipts();
   const photoButton = html`<label class="${dir ? 'quiet' : 'primary'} file-button">Scegli una foto<input type="file" accept="image/*,.heic,.heif" data-scan-file></label>`;
   return html`${header}
@@ -828,7 +831,7 @@ async function receiptForm() {
         <div id="subcategory-slot">${subcategoryField(category?.id)}</div>${accountField('spesa')}</div>
       <div id="parts"></div>
       <div class="row"><button type="button" class="quiet" data-add-part>Dividi tra più categorie</button><span class="muted" id="rest" role="status"></span></div>
-      <label class="sheet-item"><input type="checkbox" name="keep" ${PHONE ? 'checked' : ''}> Conserva la foto ${PHONE ? 'su questo iPhone' : 'nell\'app'}</label>
+      <label class="sheet-item"><input type="checkbox" name="keep" ${PHONE ? 'checked' : ''}> Conserva la foto ${PHONE ? 'su questo dispositivo' : 'nell\'app'}</label>
       <p class="error" role="alert"></p>
       <div class="row save-row"><button class="primary">Salva spesa</button><button type="button" class="quiet" data-cancel-scan>Annulla</button></div></form>
     <section class="card receipt-photo"><h2>Foto</h2>${picture(scan.image, 'Scontrino letto')}</section></div>`;
@@ -1274,7 +1277,7 @@ const DIALOGS = {
   /** Primo dispositivo: il codice nasce qui, e il collegamento parte quando se ne riscrive la fine. */
   shareNew(code) {
     formDialog('shareConfirm', 'Salva il codice di collegamento', html`
-      ${PHONE ? html`<p class="notice">Su Dropbox non ci sono ancora dati condivisi: partiranno quelli di questo iPhone. Se i tuoi dati sono sul computer, annulla e collega prima quello.</p>` : ''}
+      ${PHONE ? html`<p class="notice">Su Dropbox non ci sono ancora dati condivisi: partiranno quelli di questo dispositivo. Se i tuoi dati sono sul computer, annulla e collega prima quello.</p>` : ''}
       <p class="warning"><b>Apre i tuoi dati condivisi: serve per collegare gli altri dispositivi e per ritrovare i dati se li perdi tutti.</b> Scrivilo su carta o mettilo nel tuo gestore di password. Non salvarlo in Dropbox e non darlo a nessuno.</p>
       <div class="row"><code class="recovery">${code}</code><button type="button" class="quiet" data-copy="${code}">Copia</button></div>
       <div class="field"><label for="ending">Per iniziare, riscrivi gli ultimi 4 caratteri del codice che hai salvato</label>
@@ -1290,7 +1293,7 @@ const DIALOGS = {
     formDialog('shareJoin', 'Quali dati vuoi tenere?', html`
       <p>Ci sono dati sia qui sia su Dropbox. Non si possono unire: quelli che non scegli vengono <b>sostituiti, su tutti i dispositivi collegati</b>.</p>
       <label class="sheet-item"><input type="radio" name="keep" value="theirs"><span class="what"><b>Quelli condivisi</b><small>${text(shared)}</small></span></label>
-      <label class="sheet-item"><input type="radio" name="keep" value="mine"><span class="what"><b>Quelli di questo ${PHONE ? 'iPhone' : 'computer'}</b><small>${text(here)}</small></span></label>
+      <label class="sheet-item"><input type="radio" name="keep" value="mine"><span class="what"><b>Quelli di questo ${PHONE ? 'dispositivo' : 'computer'}</b><small>${text(here)}</small></span></label>
       ${PHONE ? '' : html`<p class="muted">Se scegli quelli condivisi, prima salvo una copia dei dati di questo computer accanto al loro file.</p>`}`, { submit: 'Collega' });
   },
   async shareCode() {
@@ -1827,7 +1830,7 @@ async function showLock(forgotten) {
       : pinInput('pin', 'Inserisci il PIN')}
     <p class="error" role="alert"></p><button class="primary">${forgotten ? 'Continua' : 'Entra'}</button>
     <button type="button" class="quiet" data-lock="${forgotten ? '' : 'forgotten'}">${forgotten ? 'Torna al PIN' : 'PIN dimenticato?'}</button>
-    ${forgotten && PHONE ? html`<details><summary>Hai perso anche il codice?</summary><p>Senza PIN e senza codice non si entra. Puoi solo eliminare Alfred dalla schermata Home e aggiungerlo di nuovo: riparte vuoto. Se era collegato al computer, ritrovi i dati con il codice di collegamento; altrimenti sono persi.</p></details>`
+    ${forgotten && PHONE ? html`<details><summary>Hai perso anche il codice?</summary><p>Senza PIN e senza codice non si entra. Puoi solo ${ANDROID ? html`cancellare i dati di Alfred: in Chrome apri Impostazioni, Impostazioni sito, Tutti i siti, scegli <b>${location.hostname}</b> ed elimina i dati. Alfred riparte` : 'eliminare Alfred dalla schermata Home e aggiungerlo di nuovo: riparte'} vuoto. Se era collegato al computer, ritrovi i dati con il codice di collegamento; altrimenti sono persi.</p></details>`
       : forgotten ? html`<details><summary>Hai perso anche il codice?</summary><p>I tuoi dati non sono persi. Chiudi Alfred, apri ${navigator.platform.startsWith('Mac') ? 'Terminale' : 'PowerShell'} e incolla questo comando: riapre l'app senza PIN.</p><code>${await api.resetCommand()}</code></details>` : ''}</form>`;
   page.querySelector('input').focus();
 }

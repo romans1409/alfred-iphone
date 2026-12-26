@@ -117,5 +117,5 @@ try {
   await import('./ui/app.js');
 } catch (error) {
   document.querySelector('#menu').hidden = true;
-  document.querySelector('#page').textContent = `Non riesco ad aprire l'archivio: ${error.message}. Chiudi del tutto Alfred e riaprilo.`;
+  document.querySelector('#page').textContent = `Non riesco ad aprire l'archivio: ${error.message}. Se Alfred è aperto anche in una scheda del browser, chiudila. Poi chiudi del tutto Alfred e riaprilo.`;
 }

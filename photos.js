@@ -1,4 +1,4 @@
-// Le foto degli scontrini, come file nello spazio privato dell'app. Restano su questo iPhone: la sincronizzazione porta solo il loro nome.
+// Le foto degli scontrini, come file nello spazio privato dell'app. Restano su questo dispositivo: la sincronizzazione porta solo il loro nome.
 const folder = async () => (await navigator.storage.getDirectory()).getDirectoryHandle('scontrini', { create: true });
 
 export async function writePhoto(name, bytes) {
@@ -17,7 +17,7 @@ export async function readPhoto(name) {
     return await (await (await (await folder()).getFileHandle(name)).getFile()).arrayBuffer();
   } catch (error) {
     if (error.name !== 'NotFoundError') throw error;
-    throw new Error('La foto non è su questo iPhone: resta sul dispositivo dove l\'hai aggiunta.');
+    throw new Error('La foto non è su questo dispositivo: resta su quello dove l\'hai aggiunta.');
   }
 }
 

@@ -1,9 +1,10 @@
-/* Aggiustamenti per l'iPhone, sopra allo stile del computer (ui/style.css). Sotto i 16px il telefono ingrandisce la pagina a ogni campo. */
+/* Aggiustamenti per il telefono, sopra allo stile del computer (ui/style.css). Sotto i 16px il telefono ingrandisce la pagina a ogni campo. */
 :root { --tabs: calc(56px + env(safe-area-inset-bottom)); font: 16px/1.45 system-ui, sans-serif; -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; }
 body { position: fixed; inset: 0; height: auto; display: flex; flex-direction: column; }
 body.away > * { visibility: hidden; }
 /* Un'app, non un sito: niente zoom col doppio tocco (con due dita resta) e niente anteprima tenendo premuto un link. */
 html { touch-action: manipulation; }
+html, body { overscroll-behavior: none; } /* Su Android tirare giù la pagina la ricarica: si perderebbe ciò che si sta scrivendo. */
 a { -webkit-touch-callout: none; -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
 small { font-size: 13px; }
 h1, .tile p, .balance { font-family: system-ui, sans-serif; }
