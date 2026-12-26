@@ -1,0 +1,130 @@
+/* Aggiustamenti per l'iPhone, sopra allo stile del computer (ui/style.css). Sotto i 16px il telefono ingrandisce la pagina a ogni campo. */
+:root { --tabs: calc(56px + env(safe-area-inset-bottom)); font: 16px/1.45 system-ui, sans-serif; -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; }
+body { position: fixed; inset: 0; height: auto; display: flex; flex-direction: column; }
+body.away > * { visibility: hidden; }
+/* Un'app, non un sito: niente zoom col doppio tocco (con due dita resta) e niente anteprima tenendo premuto un link. */
+html { touch-action: manipulation; }
+a { -webkit-touch-callout: none; -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
+small { font-size: 13px; }
+h1, .tile p, .balance { font-family: system-ui, sans-serif; }
+
+/* Menù in basso */
+nav { order: 1; flex: none; flex-direction: row; gap: 0; height: var(--tabs); padding: 0 4px env(safe-area-inset-bottom); border: 0; border-top: 1px solid var(--line); background: var(--card); overflow: hidden; }
+.brand { display: none; }
+nav a, nav a[aria-current] { flex: 1; min-width: 0; flex-direction: column; justify-content: center; gap: 4px; margin: 0; padding: 0; background: none; font-size: 11px; color: var(--muted); }
+nav a:last-child { margin-top: 0; }
+nav a[aria-current] { color: var(--accent); }
+nav .icon { width: 22px; height: 22px; }
+
+/* Pagina */
+main { flex: 1; padding: calc(12px + env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 24px max(16px, env(safe-area-inset-left)); gap: 14px; overscroll-behavior: contain; overflow-x: hidden; }
+body:has(#undo:not(:empty)) main { padding-bottom: 84px; } /* Annulla non deve coprire i pulsanti in fondo. */
+main > * { flex-shrink: 0; }
+.top { gap: 8px 12px; min-height: 44px; }
+.top > .primary[href="#/aggiungi"] { display: none; } /* È già nel menù. */
+.top > .month-picker { order: 1; flex-basis: 100%; margin: 0; justify-content: space-between; } /* Accanto al titolo resta Seleziona. */
+.top > .row { margin-left: auto; gap: 8px; }
+.top > .row:has(> .primary) { flex-basis: 100%; }
+.top > .row > .primary { order: -1; flex: 1; justify-content: center; }
+.top > .row:has(> :nth-child(3)) > .primary { flex-basis: 100%; }
+.top > .segmented { margin-left: auto; }
+.columns { gap: 14px; }
+.card { padding: 16px; gap: 14px; }
+
+/* Con le dita servono pulsanti di almeno 44px */
+.primary, .danger, .quiet, .back { min-height: 44px; }
+.quiet { padding: 0 12px; }
+.square, .back { width: 44px; height: 44px; flex: none; }
+.segmented { align-self: stretch; }
+.segmented button { flex: 1; min-height: 40px; padding: 0 8px; }
+.pick { width: 24px; height: 24px; }
+.save-row { position: static; padding: 0; }
+.save-row .primary { flex: 1; justify-content: center; }
+.save-row .remove { color: var(--danger); }
+
+/* Campi */
+input:not([type=radio], [type=checkbox]), select { height: 46px; min-width: 0; }
+input[type=date], input[type=month] { appearance: none; }
+.row > .field, .row > #subcategory-slot { flex: 1 1 42%; min-width: 0; }
+.top-row { flex-direction: column; align-items: stretch; }
+.top-row .big, .row > .grow { flex: 1 1 100%; }
+.big > input:not([type=radio]) { height: 52px; max-width: none; }
+.field:has(> .sign) { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-content: start; }
+.field:has(> .sign) > :is(label, small) { grid-column: 1 / -1; }
+.sign { border: 1px solid var(--line); font-size: 20px; font-weight: 600; color: var(--accent); }
+.big .sign { width: 52px; height: 52px; }
+.categories { grid-template-columns: repeat(auto-fill, minmax(94px, 1fr)); }
+.categories span { font-size: 13px; }
+.filters { gap: 10px; }
+.filters input { flex: 1 1 100%; max-width: none; }
+.filters select { flex: 1 1 40%; }
+
+/* Riquadri, barre e conti */
+.tiles { grid-template-columns: 1fr 1fr; gap: 10px; }
+.tiles .tile:not(.hero) { padding: 14px 16px; }
+.tiles .tile:last-child { grid-column: 1 / -1; }
+.tile:not(.hero) p { font-size: 20px; white-space: normal; overflow-wrap: anywhere; }
+.bars li { grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; }
+.bar-track { grid-area: 2 / 1 / auto / span 2; }
+.accounts { grid-template-columns: minmax(0, 1fr); }
+.account .square { width: 40px; }
+
+/* Un tocco sulla riga apre il movimento: da lì si modifica o si elimina. */
+.movements li { position: relative; min-height: 56px; }
+.movements .actions:has(> a) { position: absolute; inset: 0; }
+.movements .actions > a { width: 100%; height: 100%; }
+.movements .actions > a > .icon, .movements .actions:has(> a) > button { display: none; }
+
+/* Lo stesso per budget e voci ricorrenti: Registra e Imposta restano pulsanti a parte. */
+.movements :is([data-open=budget].square, [data-open=recurring]) { position: absolute; inset: 0; width: 100%; height: 100%; }
+.movements :is([data-open=budget].square, [data-open=recurring]) > .icon { display: none; }
+.movements li:has([data-open=register]) { flex-wrap: wrap; }
+.movements .actions:has(> [data-open=register]) { flex-basis: 100%; justify-content: flex-end; margin-top: -8px; }
+[data-open=register] { z-index: 1; }
+.movements .amount small { display: block; }
+
+.chip { min-height: 34px; padding: 0 12px; white-space: nowrap; }
+
+/* Scontrini: la foto sta sopra ai campi, così si legge mentre si scrive. */
+.columns:has(> [data-form=receipt]) > .receipt-photo { order: -1; max-height: 38dvh; }
+.receipt-photo { overscroll-behavior: contain; }
+.file-button { justify-content: center; align-self: stretch; }
+.sheet-item { min-width: 0; min-height: 44px; }
+.part { flex-wrap: nowrap; }
+#parts { grid-template-columns: minmax(0, 1fr); }
+.part > .field { flex: 1 1 0; }
+.part select { width: 100%; }
+.part .square { height: 46px; }
+[data-open=photo] { z-index: 1; }
+
+/* Altro */
+.more a { display: flex; flex: 1; align-items: center; gap: 12px; color: var(--ink); text-decoration: none; }
+.more .badge { color: var(--accent); }
+.more small { display: block; }
+
+/* Griglia: scorre di lato dentro il suo riquadro, con le categorie sempre in vista. */
+main > .sheet { flex-shrink: 1; min-height: min(340px, 60dvh); overscroll-behavior: contain; }
+th, td { height: 44px; }
+.sheet tr > :first-child { min-width: 0; width: 124px; max-width: 124px; padding: 0 8px 0 12px; overflow: hidden; text-overflow: ellipsis; font-size: 14px; }
+.sheet tr > .total { position: static; }
+td button { height: 40px; }
+
+/* Grafici e tabelle */
+.point, .pair { cursor: pointer; } /* Senza, l'iPhone non mostra il riquadro con i valori al tocco. */
+.tick { left: 58px; }
+.plot { left: 58px; }
+.pair > small { font-size: 10px; }
+.plan tr > :first-child { min-width: 0; padding: 0 10px 0 0; }
+.plan .wide { display: none; }
+
+/* Selezione di più voci */
+.selection { top: -12px; padding: 8px; }
+.pick-actions { margin: 0; }
+
+/* Finestre e avvisi */
+dialog { width: calc(100vw - 24px); max-width: 520px; max-height: calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); margin: calc(12px + env(safe-area-inset-top)) auto auto; padding: 18px; overflow-y: auto; }
+.checks { grid-template-columns: 1fr; }
+.recovery { flex-basis: 100%; padding: 10px 4px; font-size: 16px; letter-spacing: 0; white-space: nowrap; }
+.lock { width: min(320px, 100%); }
+#notices { left: 16px; right: 16px; bottom: calc(var(--tabs) + 12px); align-items: center; }
+#toast { padding: 10px 16px; }

@@ -1,0 +1,19 @@
+{
+  "name": "alfred",
+  "productName": "Alfred",
+  "version": "1.0.0",
+  "description": "Gestione delle finanze personali",
+  "private": true,
+  "type": "module",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "installa": "node scripts/install.js",
+    "iphone": "node scripts/iphone.js",
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "@sqlite.org/sqlite-wasm": "3.55.0-build1",
+    "electron": "^45.8.2"
+  }
+}

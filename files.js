@@ -1,2 +1,0 @@
-export const VERSION = 'alfred-49ccd66fb42b0cc5';
-export const FILES = ["./","cloud.js","db.js","icon.png","index.html","manifest.webmanifest","phone.css","photos.js","pin.js","reader.js","secret.js","share.js","sqlite.js","sqlite/sqlite.js","sqlite/sqlite3.wasm","start.js","sync.js","tesseract/ita.traineddata","tesseract/lib.js","tesseract/tesseract-core.wasm","tesseract/tesseract-worker.js","ui/app.js","ui/calc.js","ui/icons.js","ui/receipt.js","ui/recognize.js","ui/style.css","worker.js"];

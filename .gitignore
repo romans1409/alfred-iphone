@@ -1,0 +1,7 @@
+node_modules/
+out/
+# Dati personali: mai nella cronologia
+*.xlsx
+*.csv
+*.db
+*.db-*
