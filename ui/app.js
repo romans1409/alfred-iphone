@@ -396,9 +396,40 @@ function balanceChart(rows) {
 
 const updateNotice = (version) => html`<p class="notice"><b>È uscita la versione ${version} di Alfred.</b> Aggiornando, i tuoi dati restano. <button class="link" data-download>Scarica</button></p>`;
 
+/** Solo sul computer. Le copie si accendono da sole, ma accanto ai dati proteggono poco: si invita a spostarle, una volta sola. */
+function backupNotice({ dir, auto, error }) {
+  if (error) return html`<p class="notice">Copia di sicurezza non riuscita: ${error} <a href="#/impostazioni">Controlla</a></p>`;
+  if (!dir) return html`<p class="notice"><b>I tuoi dati non hanno copie di sicurezza.</b> Dove le tengo? Meglio una chiavetta o un cloud personale, non quello di scuola o del lavoro: le copie non sono cifrate.
+    <button class="link" data-act="chooseBackupDir">Scegli la cartella</button></p>`;
+  return auto ? html`<p class="notice"><b>Ogni giorno salvo una copia dei tuoi dati</b> in Documenti, nella cartella Alfred copie. Se si rompe il computer si perde anche quella: meglio una chiavetta o un cloud personale.
+    <button class="link" data-act="chooseBackupDir">Cambia cartella</button> oppure <button class="link" data-act="keepBackupDir">va bene così</button>.</p>` : '';
+}
+
+/** Per chi parte da zero. Con un conto e un movimento sparisce da solo; dei dati al sicuro si occupa poi l'avviso solito. */
+function startBox(hasMovements, { backup, sync, copy }) {
+  const safe = PHONE
+    ? [sync.connected || freshCopy(copy), html`Sono solo su questo dispositivo. ${hasMovements ? 'Salvane una copia in un file.' : 'Dopo la prima spesa potrai salvarne una copia.'} Hai già Alfred sul computer? <a href="#/impostazioni">Collegalo</a>.`,
+      hasMovements ? html`<button class="quiet" data-open="copy">Salva</button>` : '']
+    : [backup.dir && !backup.auto && !backup.error, backup.auto
+      ? html`Ogni giorno salvo una copia in Documenti, nella cartella Alfred copie. Se si rompe il computer si perde anche quella: meglio una chiavetta o un cloud personale. <button class="link" data-act="keepBackupDir">Va bene così</button>`
+      : 'Scegli dove salvare una copia al giorno. Meglio una chiavetta o un cloud personale, non quello di scuola o del lavoro: le copie non sono cifrate.',
+    html`<button class="quiet" data-act="chooseBackupDir">${backup.dir ? 'Cambia' : 'Scegli'}</button>`];
+  const steps = [
+    ['Crea il primo conto', accounts.length > 0, 'Scrivi il saldo che ha oggi: poi si aggiorna da solo.', html`<button class="quiet" data-open="account">Crea</button>`],
+    ['Aggiungi la prima spesa', hasMovements, 'Bastano l\'importo e la categoria.', html`<a class="quiet" href="#/aggiungi">Aggiungi</a>`],
+    ['Metti al sicuro i dati', ...safe],
+  ];
+  return html`<section class="card"><h2>Per cominciare</h2>
+    <ul class="movements">${steps.map(([title, done, text, button], i) => html`<li><span class="badge" aria-hidden="true">${done ? '✓' : i + 1}</span>
+      <span class="what"><b>${title}</b><small>${done ? 'Fatto' : text}</small></span>${done ? '' : button}</li>`)}</ul>
+    <p><button class="link" data-close-start>Chiudi e non mostrare più</button></p></section>`;
+}
+
 async function home() {
   if (state.home === 'proiezioni') return projections();
-  const [movements, { backup, sync, update, copy }, recurring] = await Promise.all([api.month(state.month), api.settings(), api.recurring()]);
+  const [movements, settings, recurring, recent] = await Promise.all([api.month(state.month), api.settings(), api.recurring(), api.recent()]);
+  const { backup, sync, update, copy } = settings;
+  const starting = !(accounts.length && recent.length) && !localStorage.inizioChiuso;
   const current = state.month === today().slice(0, 7);
   const soon = new Date();
   soon.setDate(soon.getDate() + 14);
@@ -416,8 +447,8 @@ async function home() {
     ${update ? updateNotice(update) : ''}
     ${sync.problem && sync.problem.kind !== 'rete' ? html`<p class="notice"><b>Sincronizzazione ferma.</b> ${sync.problem.text} <a href="#/impostazioni">Controlla</a></p>` : ''}
     ${sync.notes.length ? html`<p class="notice">${sync.notes.length === 1 ? 'Una modifica fatta' : `${sync.notes.length} modifiche fatte`} su due dispositivi insieme: guarda che cosa è cambiato. <button class="link" data-open="shareNotes">Vedi</button></p>` : ''}
-    ${PHONE ? sync.connected || freshCopy(copy) ? '' : copyNotice(copy) : backup.dir && !backup.error ? '' : html`<p class="notice">${backup.error ? `Copia di sicurezza non riuscita: ${backup.error}` : 'Le copie di sicurezza non sono attive.'}
-      <a href="#/impostazioni">${backup.error ? 'Controlla' : 'Attivale'}</a></p>`}
+    ${starting && !backup?.error ? '' : PHONE ? sync.connected || freshCopy(copy) ? '' : copyNotice(copy) : backupNotice(backup)}
+    ${starting ? startBox(recent.length > 0, settings) : ''}
     <section class="tiles" aria-label="Riepilogo del mese">
       <div class="tile hero"><h2>Saldo del mese</h2><p>${formatEuro(t.balance)}</p>
         <small>${t.savings ? `Disponibile, tolti i risparmi: ${formatEuro(t.available)}` : 'Entrate meno spese'}</small></div>
@@ -430,7 +461,7 @@ async function home() {
       ${due.length ? html`<section class="card"><h2>In scadenza</h2>${recurringList(due)}<a href="#/ricorrenti">Tutte le ricorrenti</a></section>` : ''}
       ${risky.length ? html`<section class="card"><h2>Budget a rischio</h2>${budgetList(risky)}<a href="#/budget">Tutti i budget</a></section>` : ''}
     </div>` : ''}
-    ${movements.length === 0 ? empty(`Nessun movimento a ${monthName(state.month).toLowerCase()}.`) : html`
+    ${starting && !recent.length ? '' : movements.length === 0 ? empty(`Nessun movimento a ${monthName(state.month).toLowerCase()}.`) : html`
     <div class="columns">
       <section class="card"><h2>Dove vanno i soldi</h2>
         ${ranking.length === 0 ? html`<p class="muted">Nessuna spesa nel mese.</p>` : html`<ul class="bars">${ranking.map((c) => html`
@@ -1776,6 +1807,7 @@ async function handleClick(event) {
     showRest();
   } else if ('removePart' in target.dataset) { target.closest('.part').remove(); showRest(); }
   else if ('cancelImport' in target.dataset) { draft = null; await render(); }
+  else if ('closeStart' in target.dataset) { localStorage.inizioChiuso = '1'; await render(); }
   else if ('runImport' in target.dataset) {
     target.disabled = true; // Evita di importare due volte con un doppio clic.
     try { await runImport(); } finally { await render(); }
